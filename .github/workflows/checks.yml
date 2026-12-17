@@ -1,0 +1,21 @@
+name: Glide checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  editor:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y desktop-file-utils python3-pyqt6 python3-yaml
+      - name: Run headless tests
+        run: /usr/bin/python3 -m unittest discover -s tests -v
+      - name: Check scripts and launcher
+        run: |
+          for script in *.sh tests/*.sh; do bash -n "$script"; done
+          bash tests/install.sh
