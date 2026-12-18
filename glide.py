@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Glide touchpad gesture editor for Plasma Wayland and InputActions."""
+"""Glide touchpad gesture editor for Linux and InputActions."""
 
 import json
 import os
@@ -113,6 +113,80 @@ defaults = {
 }
 
 
+def detect_desktop(env):
+    desktop = (
+        env.get("XDG_CURRENT_DESKTOP") or env.get("XDG_SESSION_DESKTOP", "")
+    ).lower()
+    session = env.get("XDG_SESSION_TYPE", "").lower()
+    x11 = session == "x11" or (
+        not session and env.get("DISPLAY") and not env.get("WAYLAND_DISPLAY")
+    )
+    if not x11 and (
+        "kde" in desktop or "plasma" in desktop or env.get("KDE_FULL_SESSION")
+    ):
+        return "Plasma"
+    if not x11 and ("hyprland" in desktop or env.get("HYPRLAND_INSTANCE_SIGNATURE")):
+        return "Hyprland"
+    if "gnome" in desktop:
+        return "GNOME"
+    if x11:
+        return "X11"
+    if "sway" in desktop or env.get("SWAYSOCK"):
+        return "Sway"
+    return (
+        "Wayland" if session == "wayland" or env.get("WAYLAND_DISPLAY") else "Generic"
+    )
+
+
+desktop = detect_desktop(os.environ)
+
+
+def guide(target):
+    backend = {"Plasma": "kwin", "Hyprland": "hyprland"}.get(target, "standalone")
+    return f"https://wiki.inputactions.org/main/getting-started/installation/{backend}.html"
+
+
+media_keys = {
+    "Volume up": "volumeup",
+    "Volume down": "volumedown",
+    "Brightness up": "brightnessup",
+    "Brightness down": "brightnessdown",
+}
+
+
+def portable_keys(target):
+    # These are shortcuts, not compositor APIs. Users can replace them with recorded keys.
+    keys = {
+        "Overview": "leftmeta+tab",
+        "Show desktop": "leftmeta+d",
+        "Desktop to left": "leftctrl+leftalt+left",
+        "Desktop to right": "leftctrl+leftalt+right",
+        "Maximize / restore": "leftalt+f10",
+        "Minimize": "leftalt+f9",
+    }
+    if target == "GNOME":
+        keys.update(
+            {
+                "Overview": "leftmeta+s",
+                "Desktop to left": "leftmeta+pageup",
+                "Desktop to right": "leftmeta+pagedown",
+                "Minimize": "leftmeta+h",
+            }
+        )
+    if target in ("Hyprland", "Sway"):
+        keys.update(
+            {
+                "Desktop to left": "leftmeta+pageup",
+                "Desktop to right": "leftmeta+pagedown",
+            }
+        )
+    return keys
+
+
+def supports_profiles(target):
+    return target not in ("X11", "Generic")
+
+
 def valid(s):
     return bool(re.fullmatch(r"[a-zA-Z0-9_.-]+", s))
 
@@ -131,14 +205,19 @@ def read_speeds():
         return {}
 
 
-def compile_rules(data, speeds=None):
+def compile_rules(data, speeds=None, target=None):
+    target = target or desktop
     if speeds is None:
         speeds = read_speeds()
     rules = []
     for f in (2, 3, 4):
         for i, g in enumerate(gestures):
             k = f"{f}:{i}"
-            apps = [a for a in data if a != globalName and k in data[a]]
+            apps = (
+                [a for a in data if a != globalName and k in data[a]]
+                if supports_profiles(target)
+                else []
+            )
             for a in apps + [globalName]:
                 v = data[a].get(k)
                 if not v or v == "System default":
@@ -149,12 +228,19 @@ def compile_rules(data, speeds=None):
                     # InputActions normalizes single-direction deltas. No tick or release action.
                     speed = speeds.get(v.split()[0], 100)
                     base = 12 if i < 4 else 0.02
+                    if target != "Plasma":
+                        base *= 5
                     interval = base if speed == 100 else round(base * 100 / speed, 6)
                     act = {
                         "on": "update",
                         "interval": interval,
                         "plasma_shortcut": continuous[v],
                     }
+                    if target != "Plasma":
+                        del act["plasma_shortcut"]
+                        act["input"] = [{"keyboard": [media_keys[v]]}]
+                elif code.startswith("@") and target != "Plasma":
+                    act["input"] = [{"keyboard": [portable_keys(target)[v]]}]
                 elif code.startswith("@"):
                     act["plasma_shortcut"] = "kwin," + code[1:]
                 else:
@@ -249,18 +335,43 @@ class Glide(QWidget):
         side.addWidget(
             label("◒  Glide", "font-size:30px;font-weight:700;color:#90ead0")
         )
-        side.addSpacing(18)
+        side.addWidget(
+            label(
+                desktop
+                + "  ·  "
+                + (
+                    "KWin"
+                    if desktop == "Plasma"
+                    else "InputActions"
+                    if desktop == "Hyprland"
+                    else "Experimental"
+                ),
+                "font-size:12px;color:#a5c6c1",
+            )
+        )
         side.addWidget(
             label("APP PROFILES", "font-size:12px;color:#9daabc;letter-spacing:2px")
         )
         self.apps = QListWidget()
-        self.apps.addItems(self.data)
+        self.apps.addItems(
+            list(self.data) if supports_profiles(desktop) else [globalName]
+        )
         self.apps.setCurrentRow(0)
         side.addWidget(self.apps)
-        side.addWidget(button("＋  Pick a window", self.pick))
-        side.addWidget(button("Add by class", lambda: self.add("")))
+        if desktop == "Plasma":
+            side.addWidget(button("＋  Pick a window", self.pick))
+        if supports_profiles(desktop):
+            side.addWidget(button("Add by class", lambda: self.add("")))
         self.remove = button("Remove profile", self.delete)
-        side.addWidget(self.remove)
+        if supports_profiles(desktop):
+            side.addWidget(self.remove)
+        else:
+            side.addWidget(label("Global mappings only", "color:#a5c6c1"))
+        side.addWidget(
+            button(
+                "Setup guide ↗", lambda: QDesktopServices.openUrl(QUrl(guide(desktop)))
+            )
+        )
         main = QVBoxLayout()
         layout.addLayout(main, 1)
         main.setContentsMargins(32, 25, 32, 24)
@@ -373,6 +484,10 @@ class Glide(QWidget):
             if self.f == 2
             else "Swipe farther to change more. Lift or pause to stop."
         )
+        if desktop != "Plasma" and self.f != 2:
+            self.tip.setText(
+                "Uses desktop shortcuts and media keys. Record your own if a binding differs."
+            )
         for i, c in enumerate(self.boxes):
             key = f"{self.f}:{i}"
             base = self.data[globalName].get(key, "System default")
@@ -485,7 +600,7 @@ class Glide(QWidget):
     def add(self, name):
         if not name:
             name = QInputDialog.getText(
-                self, "App profile", "KDE window class (for example, org.kde.dolphin)"
+                self, "App profile", "Window class or app ID (for example, firefox)"
             )[0].strip()
         if not name:
             return
@@ -500,7 +615,15 @@ class Glide(QWidget):
         self.dirty()
 
     def dirty(self):
-        changed = self.applied != self.data or not store.exists()
+        changed = (
+            self.applied != self.data
+            or not store.exists()
+            or not self.original
+            or (
+                self.original.startswith(marker)
+                and self.original != compile_rules(self.applied)
+            )
+        )
         self.apply.setVisible(changed)
         self.discard.setVisible(self.applied != self.data)
         return self.applied != self.data
@@ -509,7 +632,9 @@ class Glide(QWidget):
         name = self.profile()
         self.data = deepcopy(self.applied)
         self.apps.clear()
-        self.apps.addItems(self.data)
+        self.apps.addItems(
+            list(self.data) if supports_profiles(desktop) else [globalName]
+        )
         self.apps.setCurrentRow(list(self.data).index(name) if name in self.data else 0)
         self.refresh()
         self.dirty()
@@ -520,7 +645,7 @@ class Glide(QWidget):
             bus.isConnected()
             and bus.interface().isServiceRegistered("org.inputactions").value()
         )
-        self.engine.setVisible(not active)
+        self.engine.setVisible(not active and desktop == "Plasma")
         self.live.setText(
             "●  Live  ·  All apps" if active else "Auto-save  ·  All apps"
         )
@@ -531,13 +656,18 @@ class Glide(QWidget):
                 if problems
                 else "Engine active   ·   Sensitivity saves automatically"
             )
-        elif (here / "engine/plugins/kwin/effects/plugins/kwin_gestures.so").exists():
+        elif (
+            desktop == "Plasma"
+            and (here / "engine/plugins/kwin/effects/plugins/kwin_gestures.so").exists()
+        ):
             self.engine.hide()
             self.status.setText(
                 "Local engine inactive. Sign out and back in, then refresh."
             )
         else:
-            self.status.setText("Set up InputActions to use your saved gestures.")
+            self.status.setText(
+                "Engine offline   ·   Open Setup guide for " + desktop + "."
+            )
         return active
 
     def speeds(self):
@@ -688,15 +818,11 @@ class Glide(QWidget):
         event.accept()
 
     def setup(self):
-        if not all(
+        if desktop != "Plasma" or not all(
             shutil.which(x)
             for x in ("pacman", "yay", "konsole", "qdbus6", "kwriteconfig6")
         ):
-            QDesktopServices.openUrl(
-                QUrl(
-                    "https://wiki.inputactions.org/main/getting-started/installation/kwin.html"
-                )
-            )
+            QDesktopServices.openUrl(QUrl(guide(desktop)))
             return
         if (
             QMessageBox.question(

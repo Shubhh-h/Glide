@@ -4,6 +4,8 @@ permissions:
   contents: read
 jobs:
   editor:
+    env:
+      GLIDE_PYTHON: /usr/bin/python3
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
@@ -19,3 +21,4 @@ jobs:
         run: |
           for script in *.sh tests/*.sh; do bash -n "$script"; done
           bash tests/install.sh
+          bash tests/installer.sh

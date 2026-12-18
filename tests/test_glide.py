@@ -2,6 +2,9 @@
 """Run without a compositor or access to the user's InputActions service."""
 
 import os
+
+os.environ["XDG_CURRENT_DESKTOP"] = "KDE"
+os.environ["XDG_SESSION_TYPE"] = "wayland"
 import tempfile
 import unittest
 from pathlib import Path
@@ -111,3 +114,44 @@ class Gestures(unittest.TestCase):
                             "plasma_shortcut": shortcut,
                         },
                     )
+
+    def test_desktop_detection(self):
+        for name, session, target in [
+            ("KDE", "wayland", "Plasma"),
+            ("KDE", "x11", "X11"),
+            ("ubuntu:GNOME", "wayland", "GNOME"),
+            ("Hyprland", "wayland", "Hyprland"),
+            ("XFCE", "x11", "X11"),
+            ("sway", "wayland", "Sway"),
+            ("COSMIC", "wayland", "Wayland"),
+        ]:
+            self.assertEqual(
+                g.detect_desktop(
+                    {"XDG_CURRENT_DESKTOP": name, "XDG_SESSION_TYPE": session}
+                ),
+                target,
+            )
+
+    def test_non_plasma_rules(self):
+        for target in ("Hyprland", "Sway", "GNOME", "X11", "Wayland", "Generic"):
+            text = g.compile_rules(g.defaults, target=target)
+            self.assertNotIn("plasma_shortcut", text)
+            self.assertNotIn("kwin,", text)
+            self.assertEqual("$window_class" in text, target not in ("X11", "Generic"))
+            rules = yaml.safe_load(text)["touchpad"]["gestures"]
+            for r in rules:
+                if r["fingers"] == 4:
+                    a = r["actions"][0]
+                    self.assertEqual(a["on"], "update")
+                    self.assertIn(a["input"][0]["keyboard"][0], g.media_keys.values())
+
+    def test_desktop_editor(self):
+        for target in ("GNOME", "Hyprland", "X11", "Sway", "Wayland", "Generic"):
+            with patch.object(g, "desktop", target):
+                window = g.Glide()
+                self.assertEqual(
+                    window.apps.count(), 1 if target in ("X11", "Generic") else 4
+                )
+                self.assertTrue(window.save(), window.status.text())
+                self.assertNotIn("plasma_shortcut", g.config.read_text())
+                window.deleteLater()
