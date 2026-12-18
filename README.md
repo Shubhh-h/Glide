@@ -11,7 +11,7 @@ A Linux touchpad gesture editor powered by InputActions.</p>
 
 Swipe left with three fingers to switch apps. In Firefox, use that same swipe to move to the next tab. With four fingers, slide up and down for volume or left and right for brightness. Both controls follow your movement and stop when you pause.
 
-Glide writes the rules. The [InputActions KWin plugin](https://wiki.inputactions.org/main/getting-started/installation/kwin.html) runs them, so you can close the editor after setup.
+Glide installs the editor and offers to set up the matching InputActions engine in the same terminal. You can close Glide after the engine starts.
 
 ## Install
 
@@ -25,7 +25,11 @@ Open a terminal in the download folder and run this as your desktop user, withou
 bash Glide-Linux.run
 ```
 
-Open **Glide** from the application menu. The installer uses Bash, GNU core utilities, tar, gzip and Python 3.10+. It uses your existing PyQt6 and PyYAML when available. Otherwise it asks before downloading binary wheels into a private Python environment. This needs Python venv support, internet access and compatible wheels. A Qt graphical environment and session D-Bus are required. The installer contains source code and an integrity check, with no bundled compositor or privileged daemon.
+Accept the engine setup prompt and review any package manager, build and administrator prompts. Save your work before loading a compositor plugin. A fresh install activates the starter gestures. Existing settings are preserved. Open **Glide** from the application menu.
+
+For the editor alone, run `bash Glide-Linux.run --editor-only`. If setup fails, the installer leaves the editor installed, exits with status 2 and prints the relevant setup guide. Rerun the installer to retry.
+
+The installer uses Bash, GNU core utilities, tar, gzip and Python 3.10+. It uses your existing PyQt6 and PyYAML when available. Otherwise it asks before downloading binary wheels into a private Python environment. This needs Python venv support, internet access and compatible wheels. A Qt graphical environment and session D-Bus are required. The installer contains source code and an integrity check, with no bundled compositor or privileged daemon.
 
 <details>
 <summary>Install from source or use distribution packages</summary>
@@ -41,9 +45,15 @@ Extract the source ZIP, open a terminal inside the project and run `bash install
 If PyPI has no wheels for your CPU or C library, use distribution packages. On Debian-based systems, install `python3-venv` if the virtual environment step fails. Linux distributions vary in their Qt Wayland and X11 support packages.
 </details>
 
-### 2. Set up gestures for your desktop
+### 2. How automatic engine setup works
 
-Glide detects the current session and links **Setup guide** to the matching engine instructions. The editor can save settings offline. **Gestures require an active InputActions engine.** The installer leaves this system-level step to you. Do not run multiple engines at once.
+Glide checks the session bus first. A running engine is reused. If no engine is running, Glide detects your desktop and asks before starting setup. It checks that InputActions responds and reports no configuration issues. This does not test your touchpad hardware.
+
+- **Plasma Wayland:** Glide tries an existing KWin plugin first. On Arch with `yay` or `paru` it offers the community [inputactions-kwin package](https://aur.archlinux.org/packages/inputactions-kwin). Other supported systems build the plugin and command-line utility using the upstream installer. Glide loads the effect and enables it for later sessions.
+- **Hyprland:** Requires `hyprpm`. Glide installs build dependencies and the control utility if needed, adds and enables the plugin and sets up an XDG autostart entry for `hyprpm reload`. Sessions without XDG autostart support need to run that command at login.
+- **Standalone (experimental):** Requires systemd. The upstream installer installs a privileged input daemon and client. They can process keyboard, mouse and touchpad events. Glide enables the service and starts the client. It sets up XDG autostart and attempts GNOME extension activation. GNOME may require a fresh login and extension approval. Never run the standalone client and a compositor plugin together.
+
+Source builds use `pacman`, `apt-get`, `dnf` or `zypper` to install dependencies. Glide checks the SHA-256 of a [specific upstream installer revision](https://github.com/InputActions/installer/blob/c13785857ec3eacd3951ff664a9a600265bf2d83/install.sh). That helper downloads additional third-party sources and installs system files with sudo. It selects stable releases for Plasma and development sources for standalone and the Hyprland control utility. Available packages and desktop versions vary. Immutable systems, unsupported package managers and non-systemd standalone sessions may need manual installation. Use the links below or **Setup guide** in Glide.
 
 | Desktop | Engine | What to expect |
 | --- | --- | --- |
@@ -56,8 +66,6 @@ Glide detects the current session and links **Setup guide** to the matching engi
 The standalone engine is under development and cannot reliably suppress native touchpad gestures. Desktop shortcuts can conflict or have no binding. Outside Plasma, Glide uses simulated shortcuts and media keys. Brightness and volume steps depend on the desktop and display. Replace any unsuitable defaults with **Record shortcut…**. When switching desktops, reopen Glide and apply the mappings for the new session.
 
 **Test coverage:** Plasma Wayland was tested with KWin 6.8.4 and InputActions 0.9.2.1 on EndeavourOS. Other session modes have editor and rule-generation tests. Real touchpad behavior on those desktops is unverified.
-
-**Arch + Plasma:** For optional in-app setup, install `yay`, `konsole`, `qt6-tools` and `kwriteconfig6`. Click **Set up engine** and review the community [AUR package](https://aur.archlinux.org/packages/inputactions-kwin) and build prompts. The helper enables InputActions in KWin. On other systems follow the linked engine instructions.
 
 **Existing InputActions users:** Back up your configuration first. Glide manages the entire user configuration. It refuses to replace an unrecognized nonempty file and does not merge handwritten rules. If you already have an active engine, click **Refresh**.
 
@@ -107,7 +115,7 @@ Glide stores profiles and speeds in `~/.config/glide/` and writes `~/.config/inp
 
 - **Update** by closing Glide and running `bash install.sh` from the new source folder.
 - **Uninstall the editor** with `bash Glide-Linux.run --uninstall` or `bash uninstall.sh` from source. It preserves settings, the engine and any optional private environment in the Glide data folder.
-- **Stop custom gestures** by disabling the corresponding InputActions plugin or standalone client. Restore your original configuration before re-enabling it if you used InputActions previously.
+- **Stop custom gestures** by disabling the corresponding InputActions plugin or standalone client. Remove any Glide-created `glide-client.desktop` or `glide-hyprland.desktop` entry in your XDG autostart folder if you no longer want it. If no other user needs the standalone daemon, disable it with `sudo systemctl disable --now inputactionsd`. The editor uninstaller leaves separately installed engines and system dependencies alone. Restore your original configuration before re-enabling it if you used InputActions previously.
 
 ## Development
 
@@ -120,7 +128,7 @@ bash tests/installer.sh
 python3 tools/build.py Glide-Linux.run
 ```
 
-The editor tests use a temporary configuration and an isolated D-Bus address. The installer test requires `desktop-file-validate` from `desktop-file-utils`. It exercises installation, reinstall and removal in a temporary home. Physical gestures still need testing on a real touchpad.
+The engine tests simulate package installations without sudo. The editor tests use a temporary configuration and an isolated D-Bus address. The installer test requires `desktop-file-validate` from `desktop-file-utils`. It exercises installation, reinstall and removal in a temporary home. Physical gestures still need testing on a real touchpad.
 
 Glide uses [PyQt6](https://www.riverbankcomputing.com/software/pyqt/), [PyYAML](https://pyyaml.org/) and [InputActions](https://github.com/InputActions/kwin). The engine is a separate project and isn't bundled in this repository.
 

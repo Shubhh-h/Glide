@@ -645,7 +645,7 @@ class Glide(QWidget):
             bus.isConnected()
             and bus.interface().isServiceRegistered("org.inputactions").value()
         )
-        self.engine.setVisible(not active and desktop == "Plasma")
+        self.engine.setVisible(not active)
         self.live.setText(
             "●  Live  ·  All apps" if active else "Auto-save  ·  All apps"
         )
@@ -818,25 +818,34 @@ class Glide(QWidget):
         event.accept()
 
     def setup(self):
-        if desktop != "Plasma" or not all(
-            shutil.which(x)
-            for x in ("pacman", "yay", "konsole", "qdbus6", "kwriteconfig6")
-        ):
-            QDesktopServices.openUrl(QUrl(guide(desktop)))
-            return
-        if (
-            QMessageBox.question(
-                self,
-                "InputActions for KDE",
-                "Save profiles and open Konsole to install the community AUR package inputactions-kwin? Review the build prompts before approving. This plugin runs inside KWin and may need rebuilding after updates.",
-            )
-            == QMessageBox.StandardButton.Yes
-            and self.save()
-        ):
-            sp.Popen(
-                ["konsole", "--hold", "-e", "/usr/bin/bash", str(here / "setup.sh")]
-            )
-            self.status.setText("Finish setup in Konsole, then click Refresh.")
+        for terminal, flag in [
+            ("konsole", "-e"),
+            ("gnome-terminal", "--"),
+            ("x-terminal-emulator", "-e"),
+            ("kitty", "-e"),
+            ("alacritty", "-e"),
+            ("foot", ""),
+        ]:
+            if shutil.which(terminal):
+                command = [terminal] + ([flag] if flag else [])
+                sp.Popen(
+                    command
+                    + [
+                        "bash",
+                        "-c",
+                        'bash "$1" "$2"; read -r -p "Press Enter to close."',
+                        "glide",
+                        str(here / "setup.sh"),
+                        sys.executable,
+                    ]
+                )
+                self.status.setText(
+                    "Finish setup in the terminal, then click Refresh. Reopen Glide if you started with no profiles."
+                )
+                return
+        self.status.setText(
+            "Run bash Glide-Linux.run from a desktop terminal to retry setup."
+        )
 
 
 def create_app():

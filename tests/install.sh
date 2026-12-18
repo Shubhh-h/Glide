@@ -7,8 +7,8 @@ trap 'rm -rf -- "$temp"' EXIT
 export HOME="$temp" XDG_DATA_HOME="$temp/my data" XDG_CONFIG_HOME="$temp/config"
 mkdir -p "$XDG_CONFIG_HOME/glide"
 echo sample > "$XDG_CONFIG_HOME/glide/profiles.json"
-bash install.sh
-bash install.sh
+bash install.sh --editor-only
+bash install.sh --editor-only
 cmp glide.py "$XDG_DATA_HOME/glide/glide.py"
 desktop-file-validate "$XDG_DATA_HOME/applications/local.glide.desktop"
 bash uninstall.sh

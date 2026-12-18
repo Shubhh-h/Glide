@@ -6,6 +6,15 @@ if (( EUID == 0 )); then echo 'Run this installer as your desktop user without s
 base="${XDG_DATA_HOME:-$HOME/.local/share}"
 dest="$base/glide"
 case "$base" in /*) ;; *) echo 'XDG_DATA_HOME must be an absolute path.' >&2; exit 1;; esac
+editor_only=false
+venv=false
+for option in "$@"; do
+    case "$option" in
+        --editor-only) editor_only=true ;;
+        --venv) venv=true ;;
+        *) echo "Unknown option: $option" >&2; exit 1 ;;
+    esac
+done
 python=${GLIDE_PYTHON:-$(command -v python3 || true)}
 if [[ -z $python ]] || ! "$python" -c 'import sys;sys.exit(sys.version_info < (3,10))'; then
     echo 'Install Python 3.10 or newer, then run this installer again.' >&2; exit 1
@@ -16,7 +25,7 @@ if ! check "$python"; then
         python="$dest/venv/bin/python"
     else
         echo 'Glide needs PyQt6 and PyYAML. You can use distribution packages or a private environment.'
-        if [[ ${1:-} != --venv ]]; then
+        if ! "$venv"; then
             read -r -p 'Download Python wheels from PyPI into a private Glide environment? [y/N] ' answer || exit 1
             [[ $answer == [yY] || $answer == yes ]] || exit 1
         fi
@@ -27,7 +36,7 @@ if ! check "$python"; then
     fi
 fi
 mkdir -p "$dest" "$base/applications"
-install -m644 glide.py glide.svg setup.sh "$dest/"
+install -m644 glide.py glide.svg engine_setup.py setup.sh "$dest/"
 entry="$base/applications/local.glide.desktop"
 "$python" - "$dest" "$entry" "$python" <<'PY'
 import sys,shlex
@@ -54,4 +63,6 @@ Keywords=Touchpad;Swipe;Pinch;Gestures;
 PY
 if command -v desktop-file-validate >/dev/null; then desktop-file-validate "$entry"; fi
 echo "Glide installed. Open Glide in the application menu or run $dest/glide-launch"
-echo 'Open Setup guide in Glide to configure the InputActions engine for your desktop.'
+if ! "$editor_only"; then
+    "$python" "$dest/engine_setup.py"
+fi

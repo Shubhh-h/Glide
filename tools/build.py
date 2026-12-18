@@ -16,6 +16,7 @@ with tarfile.open(fileobj=payload, mode="w") as archive:
         "glide.py",
         "glide.svg",
         "setup.sh",
+        "engine_setup.py",
         "install.sh",
         "uninstall.sh",
         "README.md",

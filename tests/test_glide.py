@@ -24,6 +24,9 @@ class Gestures(unittest.TestCase):
         cls.app = g.create_app()
 
     def setUp(self):
+        target = patch.object(g, "desktop", "Plasma")
+        target.start()
+        self.addCleanup(target.stop)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
